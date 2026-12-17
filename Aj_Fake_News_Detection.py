@@ -634,20 +634,37 @@ def run_ablation_and_realworld_checks(
     }
 
 
-def predict_news(text: str, model_path: Path | None = None) -> dict[str, Any]:
-    """Convenience inference function for predicting a single news article string."""
+def predict_news(
+    text: str,
+    title: str = "",
+    verify_live: bool = True,
+    model_path: Path | None = None,
+) -> dict[str, Any]:
+    """Predict REAL, FAKE, or UNCERTAIN combining the trained ML model and optional live 2026 news verification."""
     ensure_nltk_resources()
     path = model_path or (MODELS_DIR / "Aj_best_fake_news_model.pkl")
     bundle = joblib.load(path)
     preprocessor = TextPreprocessor()
-    cleaned = preprocessor.clean_text(text)
+    combined = f"{title} {text}".strip()
+    cleaned = preprocessor.clean_text(combined)
     pred = int(bundle.predict([cleaned])[0])
     probs = bundle.predict_proba([cleaned])[0]
-    return {
-        "label": "FAKE" if pred == 1 else "REAL",
+    ml_label = "FAKE" if pred == 1 else "REAL"
+    result: dict[str, Any] = {
+        "label": ml_label,
+        "ml_label": ml_label,
         "confidence_real": round(float(probs[0]), 4),
         "confidence_fake": round(float(probs[1]), 4),
     }
+    if verify_live:
+        from Aj_live_verifier import fetch_live_news_evidence, fuse_verdict
+
+        live_ev = fetch_live_news_evidence(text=text, title=title)
+        fused = fuse_verdict(float(probs[0]), float(probs[1]), len(combined.split()), live_ev)
+        result["label"] = fused["final_label"]
+        result["verdict_reason"] = fused["verdict_reason"]
+        result["live_evidence"] = live_ev
+    return result
 
 
 # ---------------------------------------------------------------------------

@@ -2,8 +2,9 @@
 Editorial Newsroom Web Application for Fake News Detection
 Author: Aj
 
-Serves an investigative-broadsheet ML Forensics UI, /api/predict explainability
-endpoint, and verified diagnostic figures on http://127.0.0.1:8000.
+Serves an investigative-broadsheet ML Forensics UI, hybrid /api/predict
+endpoint (Trained Calibrated Linear SVM + Live News Corroboration up to 2026),
+and verified diagnostic figures on http://127.0.0.1:8000.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import joblib
 import numpy as np
 
 from Aj_Fake_News_Detection import TextPreprocessor, ensure_nltk_resources
+from Aj_live_verifier import fetch_live_news_evidence, fuse_verdict
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "models" / "Aj_best_fake_news_model.pkl"
@@ -125,7 +127,7 @@ def build_html_page() -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Veritas Desk — Fake News ML Forensics by Aj</title>
+  <title>Veritas Desk — Fake News ML &amp; Live 2026 Verification by Aj</title>
   <style>
     :root {{
       color-scheme: light dark;
@@ -140,7 +142,7 @@ def build_html_page() -> str:
       --real-soft: #e7f6ef;
       --fake: #b42318;
       --fake-soft: #fef0ee;
-      --warn: #a15c07;
+      --warn: #9a5306;
       --warn-soft: #fef6e6;
       --accent: #1e3a8a;
       --focus: #0b57d0;
@@ -224,7 +226,6 @@ def build_html_page() -> str:
       padding-inline: clamp(1rem, 2.5vw, 2.25rem);
     }}
 
-    /* Broadsheet Masthead */
     .masthead {{
       border-bottom: 3px double var(--rule-strong);
       padding-block: 1.15rem 1.35rem;
@@ -258,7 +259,7 @@ def build_html_page() -> str:
     .masthead h1 {{
       margin: 0;
       font-family: var(--font-serif);
-      font-size: clamp(2rem, 1.3rem + 2.4vw, 3.15rem);
+      font-size: clamp(2rem, 1.3rem + 2.4vw, 3.1rem);
       line-height: 1.08;
       letter-spacing: -0.02em;
       text-wrap: balance;
@@ -268,7 +269,7 @@ def build_html_page() -> str:
       margin: 0.45rem 0 0;
       color: var(--ink-muted);
       font-size: 1rem;
-      max-width: 62ch;
+      max-width: 64ch;
       text-wrap: pretty;
     }}
 
@@ -283,7 +284,7 @@ def build_html_page() -> str:
       border: 1px solid var(--rule);
       border-radius: 0.45rem;
       padding: 0.5rem 0.85rem;
-      min-inline-size: 112px;
+      min-inline-size: 110px;
     }}
 
     .kpi-chip .k-lbl {{
@@ -298,11 +299,10 @@ def build_html_page() -> str:
     .kpi-chip .k-val {{
       display: block;
       font-family: var(--font-mono);
-      font-size: 1.15rem;
+      font-size: 1.12rem;
       font-weight: 700;
     }}
 
-    /* Main Workspace Grid */
     main {{
       padding-block: 1.75rem 3.5rem;
       display: grid;
@@ -318,7 +318,7 @@ def build_html_page() -> str:
 
     @media (min-width: 960px) {{
       .desk-grid {{
-        grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.95fr);
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
       }}
     }}
 
@@ -353,7 +353,6 @@ def build_html_page() -> str:
       font-weight: 700;
     }}
 
-    /* Scenario Pills */
     .preset-row {{
       display: flex;
       flex-wrap: wrap;
@@ -373,19 +372,14 @@ def build_html_page() -> str:
       background: var(--paper-muted);
       color: var(--ink);
       cursor: pointer;
-      transition: background-color 140ms ease, border-color 140ms ease;
     }}
+    .preset-btn:hover {{ border-color: var(--ink); }}
 
-    .preset-btn:hover {{
-      border-color: var(--ink);
-    }}
-
-    /* Form Controls */
     .field {{
       display: flex;
       flex-direction: column;
       gap: 0.3rem;
-      margin-block-end: 1.1rem;
+      margin-block-end: 1.05rem;
     }}
 
     .field-header {{
@@ -415,15 +409,34 @@ def build_html_page() -> str:
       background: var(--paper-elevated);
       color: var(--ink);
     }}
-
-    input[type="text"]:hover, textarea:hover {{
-      border-color: var(--ink-muted);
-    }}
+    input[type="text"]:hover, textarea:hover {{ border-color: var(--ink-muted); }}
 
     textarea {{
-      min-block-size: 205px;
+      min-block-size: 195px;
       resize: vertical;
       line-height: 1.6;
+    }}
+
+    .checkbox-row {{
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-block-end: 1.1rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 0.45rem;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+    }}
+    .checkbox-row input[type="checkbox"] {{
+      inline-size: 1.15rem;
+      block-size: 1.15rem;
+      accent-color: var(--real);
+      cursor: pointer;
+    }}
+    .checkbox-row label {{
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
     }}
 
     :is(input[type="text"], textarea):user-invalid,
@@ -446,7 +459,6 @@ def build_html_page() -> str:
       justify-content: space-between;
       align-items: center;
       gap: 0.75rem;
-      padding-top: 0.25rem;
     }}
 
     .actions {{
@@ -488,11 +500,10 @@ def build_html_page() -> str:
       font-family: var(--font-mono);
     }}
 
-    /* Right Column: Forensic Verdict Dossier */
     .dossier-empty {{
       border: 1.5px dashed var(--rule);
       border-radius: 0.55rem;
-      padding: 1.4rem;
+      padding: 1.35rem;
       background: var(--paper);
     }}
 
@@ -523,7 +534,7 @@ def build_html_page() -> str:
 
     .verdict-card {{
       display: none;
-      gap: 1.1rem;
+      gap: 1rem;
     }}
     .verdict-card.visible {{ display: grid; }}
 
@@ -533,7 +544,7 @@ def build_html_page() -> str:
       border: 1.5px solid var(--rule);
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       flex-wrap: wrap;
       gap: 0.75rem;
     }}
@@ -546,19 +557,29 @@ def build_html_page() -> str:
       background: var(--fake-soft);
       border-color: var(--fake);
     }}
+    .verdict-banner.uncertain {{
+      background: var(--warn-soft);
+      border-color: var(--warn);
+    }}
 
     .verdict-stamp {{
       font-family: var(--font-serif);
-      font-size: 1.55rem;
+      font-size: 1.48rem;
       font-weight: 700;
-      line-height: 1.1;
+      line-height: 1.15;
     }}
     .verdict-banner.real .verdict-stamp {{ color: var(--real); }}
     .verdict-banner.fake .verdict-stamp {{ color: var(--fake); }}
+    .verdict-banner.uncertain .verdict-stamp {{ color: var(--warn); }}
+
+    .verdict-reason {{
+      margin: 0.4rem 0 0;
+      font-size: 0.9rem;
+    }}
 
     .confidence-tier {{
       font-family: var(--font-mono);
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 700;
       text-transform: uppercase;
       padding: 0.25rem 0.6rem;
@@ -586,25 +607,53 @@ def build_html_page() -> str:
       display: flex;
       justify-content: space-between;
       font-family: var(--font-mono);
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       font-weight: 700;
     }}
 
-    .caution-banner {{
-      display: none;
-      padding: 0.65rem 0.85rem;
-      border-radius: 0.45rem;
-      background: var(--warn-soft);
-      border: 1px solid var(--warn);
-      color: var(--warn);
-      font-size: 0.86rem;
-      font-weight: 600;
+    .evidence-box {{
+      border: 1px solid var(--rule);
+      border-radius: 0.55rem;
+      padding: 0.85rem 1rem;
+      background: var(--paper);
+      display: grid;
+      gap: 0.55rem;
     }}
-    .caution-banner.visible {{ display: block; }}
+
+    .evidence-list {{
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: 0.45rem;
+    }}
+
+    .evidence-item {{
+      padding: 0.45rem 0.6rem;
+      border-radius: 0.4rem;
+      background: var(--paper-elevated);
+      border: 1px solid var(--rule);
+      font-size: 0.85rem;
+    }}
+    .evidence-item a {{
+      color: var(--ink);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }}
+    .evidence-meta {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.2rem;
+      font-size: 0.77rem;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+    }}
 
     .signals-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
       gap: 0.9rem;
     }}
 
@@ -626,12 +675,11 @@ def build_html_page() -> str:
       background: var(--paper);
       border: 1px solid var(--rule);
     }}
-
     .signal-item.real {{ border-inline-start: 3px solid var(--real); }}
     .signal-item.fake {{ border-inline-start: 3px solid var(--fake); }}
 
     .history-wrap {{
-      margin-top: 1.25rem;
+      margin-top: 1.15rem;
       padding-top: 1rem;
       border-top: 1px solid var(--rule);
       display: none;
@@ -663,7 +711,6 @@ def build_html_page() -> str:
     }}
     .history-btn:hover {{ background: var(--paper-muted); }}
 
-    /* Analytics Deck (Tabs) */
     .tab-bar {{
       display: flex;
       flex-wrap: wrap;
@@ -685,13 +732,11 @@ def build_html_page() -> str:
       color: var(--ink-muted);
       cursor: pointer;
     }}
-
     .tab-btn[aria-selected="true"] {{
       background: var(--ink);
       color: var(--paper);
       border-color: var(--ink);
     }}
-
     .tab-panel[hidden] {{ display: none; }}
 
     .table-scroll {{ overflow-x: auto; }}
@@ -701,20 +746,17 @@ def build_html_page() -> str:
       border-collapse: collapse;
       font-size: 0.92rem;
     }}
-
     caption {{
       text-align: start;
       color: var(--ink-muted);
       font-size: 0.88rem;
       margin-bottom: 0.65rem;
     }}
-
     th, td {{
       padding: 0.65rem 0.75rem;
       border-bottom: 1px solid var(--rule);
       text-align: start;
     }}
-
     thead th {{
       font-family: var(--font-mono);
       font-size: 0.78rem;
@@ -741,7 +783,6 @@ def build_html_page() -> str:
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 1.25rem;
     }}
-
     .corpus-list {{
       margin: 0.5rem 0 0;
       padding: 0;
@@ -749,7 +790,6 @@ def build_html_page() -> str:
       display: grid;
       gap: 0.4rem;
     }}
-
     .corpus-pill {{
       display: flex;
       justify-content: space-between;
@@ -767,7 +807,6 @@ def build_html_page() -> str:
       grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
       gap: 1.15rem;
     }}
-
     .chart-card {{
       margin: 0;
       background: #ffffff;
@@ -778,14 +817,12 @@ def build_html_page() -> str:
       display: grid;
       gap: 0.55rem;
     }}
-
     .chart-card img {{
       display: block;
       inline-size: 100%;
       block-size: auto;
       border-radius: 0.3rem;
     }}
-
     .chart-card figcaption {{
       font-size: 0.84rem;
       color: #4b5260;
@@ -804,12 +841,10 @@ def build_html_page() -> str:
     }}
 
     @media (forced-colors: active) {{
-      .panel, .kpi-chip, .verdict-banner, .signal-item, .corpus-pill {{
+      .panel, .kpi-chip, .verdict-banner, .signal-item, .corpus-pill, .evidence-box {{
         border: 1px solid CanvasText;
       }}
-      .btn-primary {{
-        border: 2px solid ButtonText;
-      }}
+      .btn-primary {{ border: 2px solid ButtonText; }}
     }}
   </style>
 </head>
@@ -819,33 +854,33 @@ def build_html_page() -> str:
   <header class="masthead">
     <div class="shell">
       <div class="edition-bar">
-        <span>VERITAS DESK &middot; MISINFORMATION TRIAGE &amp; NLP FORENSICS</span>
+        <span>VERITAS DESK &middot; HYBRID ML + LIVE 2026 NEWS CORROBORATION</span>
         <span>CORPUS: {ds['clean_rows']:,} UNIQUE ARTICLES &middot; AUTHOR: AJ</span>
       </div>
       <div class="masthead-main">
         <div>
           <h1>Fake News Verification Desk</h1>
           <p class="masthead-sub">
-            Analyze news headlines and editorial copy with a calibrated Linear SVM trained on
-            TF-IDF unigrams &amp; bigrams, Chi-Squared feature selection, and NLTK lemmatization.
+            Evaluates news claims across two layers: our calibrated Linear SVM linguistic classifier
+            plus live news &amp; fact-check corroboration covering reporting up to the present year (2026).
           </p>
         </div>
         <div class="kpi-strip" aria-label="Verified Unseen Test Metrics">
           <div class="kpi-chip">
-            <span class="k-lbl">Accuracy</span>
+            <span class="k-lbl">ML Accuracy</span>
             <span class="k-val">{tuned['accuracy']*100:.2f}%</span>
           </div>
           <div class="kpi-chip">
-            <span class="k-lbl">F1-Score</span>
+            <span class="k-lbl">ML F1-Score</span>
             <span class="k-val">{tuned['f1']*100:.2f}%</span>
           </div>
           <div class="kpi-chip">
-            <span class="k-lbl">ROC-AUC</span>
+            <span class="k-lbl">ML ROC-AUC</span>
             <span class="k-val">{tuned['roc_auc']:.4f}</span>
           </div>
           <div class="kpi-chip">
-            <span class="k-lbl">Features</span>
-            <span class="k-val">15,000</span>
+            <span class="k-lbl">Live Coverage</span>
+            <span class="k-val">Up to 2026</span>
           </div>
         </div>
       </div>
@@ -854,22 +889,21 @@ def build_html_page() -> str:
 
   <main id="main-content" tabindex="-1" class="shell">
     <div class="desk-grid">
-      <!-- Left: Editorial Specimen Submission -->
       <section class="panel" aria-labelledby="submit-heading">
         <p class="section-eyebrow">01 / Specimen Input</p>
         <h2 id="submit-heading">Submit Article Copy for Triage</h2>
 
         <div class="preset-row" aria-label="Load test scenarios">
+          <button type="button" class="preset-btn" data-preset="fed2026">Sample: Fed Dec 2026 News</button>
           <button type="button" class="preset-btn" data-preset="political">Sample: US Political Wire</button>
-          <button type="button" class="preset-btn" data-preset="economic">Sample: Federal Reserve</button>
           <button type="button" class="preset-btn" data-preset="fake">Sample: Conspiracy Clickbait</button>
-          <button type="button" class="preset-btn" data-preset="ood">Stress Test: Science News</button>
+          <button type="button" class="preset-btn" data-preset="science">Sample: Science Report</button>
         </div>
 
         <form id="predict-form" aria-labelledby="submit-heading" novalidate>
           <div class="field">
-            <label for="news-title">Headline <span class="hint">(optional)</span></label>
-            <input type="text" id="news-title" name="title" placeholder="e.g., Senate lawmakers debate bipartisan budget bill">
+            <label for="news-title">Headline <span class="hint">(optional, boosts live search accuracy)</span></label>
+            <input type="text" id="news-title" name="title" placeholder="e.g., Federal Reserve raises interest rates by a quarter point in December 2026">
           </div>
 
           <div class="field">
@@ -878,41 +912,45 @@ def build_html_page() -> str:
               <span id="word-counter" class="scope-note">0 words</span>
             </div>
             <span id="text-hint" class="hint">
-              Full article body achieves 94.6% accuracy vs. 78.4% on short titles alone.
+              Returns REAL, FAKE, or UNCERTAIN (neither confirmed nor debunked).
             </span>
-            <textarea id="news-text" name="text" required minlength="10" aria-describedby="text-hint" data-error="text-error" placeholder="Paste full article text or claim here..."></textarea>
+            <textarea id="news-text" name="text" required minlength="10" aria-describedby="text-hint" data-error="text-error" placeholder="Paste any news headline, recent 2026 event, or full article copy..."></textarea>
             <div id="text-error" class="error-msg">
               <span role="img" aria-label="Error">!</span> Enter at least 10 characters of news text before running analysis.
             </div>
           </div>
 
+          <div class="checkbox-row">
+            <input type="checkbox" id="verify-live" name="verify_live" checked>
+            <label for="verify-live">Corroborate against live news sources up to 2026 (Google News RSS)</label>
+          </div>
+
           <div class="form-footer">
             <div class="actions">
-              <button type="submit" id="submit-btn" class="btn-primary">Run Forensic Check</button>
+              <button type="submit" id="submit-btn" class="btn-primary">Run Hybrid Verification</button>
               <button type="reset" class="btn-ghost">Reset Desk</button>
             </div>
-            <span class="scope-note">Model: Calibrated LinearSVC (C=2.0)</span>
+            <span class="scope-note">ML + Live Evidence Fusion</span>
           </div>
         </form>
       </section>
 
-      <!-- Right: Forensic Verdict & Feature Attribution -->
       <aside class="panel" aria-labelledby="verdict-heading">
         <p class="section-eyebrow">02 / Forensic Verdict</p>
-        <h2 id="verdict-heading">Classification &amp; Signal Attribution</h2>
+        <h2 id="verdict-heading">Verdict, Live Sources &amp; ML Signals</h2>
 
         <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
 
         <div id="dossier-empty" class="dossier-empty">
           <h3>Awaiting Article Specimen</h3>
           <p class="hint" style="margin: 0;">
-            Submit copy on the left or pick a preset scenario to inspect calibrated probabilities and
-            the exact n-grams driving the decision.
+            Submit copy on the left or pick a preset scenario to verify claims against both
+            linguistic ML weights and live news reporting up to December 2026.
           </p>
           <ol class="pipeline-steps">
-            <li><span class="step-num">01</span><span>NLTK regex normalization, stop-word filtering &amp; WordNet lemmatization</span></li>
-            <li><span class="step-num">02</span><span>TF-IDF vectorization (unigrams + bigrams, sublinear TF)</span></li>
-            <li><span class="step-num">03</span><span>Chi-Squared top 15,000 feature projection &amp; calibrated SVM scoring</span></li>
+            <li><span class="step-num">01</span><span>NLTK normalization + TF-IDF &amp; Chi-Squared Calibrated Linear SVM</span></li>
+            <li><span class="step-num">02</span><span>Live entity/keyword query across dated news outlets up to 2026</span></li>
+            <li><span class="step-num">03</span><span>3-way fusion verdict: REAL, FAKE, or UNCERTAIN (neither confirmed nor debunked)</span></li>
           </ol>
         </div>
 
@@ -920,15 +958,16 @@ def build_html_page() -> str:
           <div id="verdict-banner" class="verdict-banner">
             <div>
               <div id="verdict-stamp" class="verdict-stamp"></div>
-              <div id="verdict-meta" class="hint" style="margin-top: 0.2rem;"></div>
+              <p id="verdict-reason" class="verdict-reason"></p>
+              <div id="verdict-meta" class="hint" style="margin-top: 0.25rem;"></div>
             </div>
             <span id="confidence-tier" class="confidence-tier"></span>
           </div>
 
           <div class="meter-block">
             <div class="meter-readout">
-              <span id="label-real">REAL: 50.0%</span>
-              <span id="label-fake">FAKE: 50.0%</span>
+              <span id="label-real">ML Style REAL: 50.0%</span>
+              <span id="label-fake">ML Style FAKE: 50.0%</span>
             </div>
             <div class="meter-track" aria-hidden="true">
               <div id="meter-real" class="meter-real" style="width: 50%;"></div>
@@ -936,15 +975,21 @@ def build_html_page() -> str:
             </div>
           </div>
 
-          <div id="caution-banner" class="caution-banner"></div>
+          <div id="evidence-box" class="evidence-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+              <h3 style="margin:0;">Live News Corroboration (Through 2026)</h3>
+              <span id="evidence-summary" class="scope-note"></span>
+            </div>
+            <ul id="evidence-list" class="evidence-list"></ul>
+          </div>
 
           <div class="signals-grid">
             <div>
-              <h3>Matched REAL Signals</h3>
+              <h3>Matched ML REAL Signals</h3>
               <ul id="real-signals" class="signal-list"></ul>
             </div>
             <div>
-              <h3>Matched FAKE Signals</h3>
+              <h3>Matched ML FAKE Signals</h3>
               <ul id="fake-signals" class="signal-list"></ul>
             </div>
           </div>
@@ -957,7 +1002,6 @@ def build_html_page() -> str:
       </aside>
     </div>
 
-    <!-- Lower Analytics & Evaluation Deck -->
     <section class="panel" aria-labelledby="analytics-heading">
       <p class="section-eyebrow">03 / Evaluation Dossier</p>
       <h2 id="analytics-heading">Model Benchmarks, Top Corpus Signals &amp; Diagnostic Plots</h2>
@@ -992,7 +1036,7 @@ def build_html_page() -> str:
 
       <div id="panel-signals" class="tab-panel" role="tabpanel" aria-labelledby="tab-signals" hidden>
         <p class="hint" style="margin-top: 0;">
-          Highest-scoring n-grams from univariate Chi-Squared (<span class="num">chi2</span>) selection across the training corpus ({fs['full_tfidf_vocab_size']:,} raw vocabulary terms). Note the 2016 US political reporting anchor vs. social-media viral artifacts.
+          Highest-scoring n-grams from univariate Chi-Squared (<span class="num">chi2</span>) selection across the training corpus ({fs['full_tfidf_vocab_size']:,} raw vocabulary terms). Live news corroboration bridges events beyond the 2016 training window up to 2026.
         </p>
         <div class="corpus-grid">
           <div>
@@ -1016,25 +1060,25 @@ def build_html_page() -> str:
 
   <footer class="shell">
     <span>Fake News Detection Project &middot; Author: Aj</span>
-    <span>Note: Lexical TF-IDF classifier trained on 2016 US news corpus; treat short or out-of-domain headlines cautiously.</span>
+    <span>Hybrid verification combines static ML style features with live Google News RSS coverage through 2026.</span>
   </footer>
 
   <script>
     const PRESETS = {{
+      fed2026: {{
+        title: 'Federal Reserve raises interest rates by a quarter point in December 2026',
+        text: 'Federal Reserve raises interest rates by a quarter point in December 2026 amid inflation concerns, marking a policy shift at its final meeting of the year.'
+      }},
       political: {{
         title: 'Senate leaders open debate on bipartisan infrastructure package',
         text: 'WASHINGTON — Senate lawmakers debated a bipartisan infrastructure and budget bill on Tuesday, with Republican and Democratic leaders trading proposals over federal spending caps ahead of next week’s committee vote.'
-      }},
-      economic: {{
-        title: 'Federal Reserve holds benchmark rate steady amid solid growth',
-        text: 'WASHINGTON — The Federal Reserve held its benchmark interest rate steady on Wednesday, citing gradual progress toward its 2 percent inflation target while noting that economic activity and labor market conditions remain solid, officials said in a written statement.'
       }},
       fake: {{
         title: 'BREAKING SHOCKING TRUTH: Underground bankers hiding cure for every disease',
         text: 'BREAKING SHOCKING TRUTH: Secret underground bankers caught hiding cure for every disease while mainstream media lies to cover up massive global conspiracy! Share before they delete this!'
       }},
-      ood: {{
-        title: 'European satellite completes orbital calibration maneuver',
+      science: {{
+        title: 'European Space Agency satellite calibration maneuver',
         text: 'Scientists at the European Space Agency confirmed that the satellite completed its orbital calibration maneuver on Tuesday and began transmitting atmospheric telemetry data to ground stations.'
       }}
     }};
@@ -1042,6 +1086,7 @@ def build_html_page() -> str:
     const form = document.getElementById('predict-form');
     const titleInput = document.getElementById('news-title');
     const textInput = document.getElementById('news-text');
+    const verifyLiveInput = document.getElementById('verify-live');
     const textError = document.getElementById('text-error');
     const wordCounter = document.getElementById('word-counter');
     const submitBtn = document.getElementById('submit-btn');
@@ -1049,13 +1094,16 @@ def build_html_page() -> str:
     const verdictCard = document.getElementById('verdict-card');
     const verdictBanner = document.getElementById('verdict-banner');
     const verdictStamp = document.getElementById('verdict-stamp');
+    const verdictReason = document.getElementById('verdict-reason');
     const verdictMeta = document.getElementById('verdict-meta');
     const confidenceTier = document.getElementById('confidence-tier');
     const labelReal = document.getElementById('label-real');
     const labelFake = document.getElementById('label-fake');
     const meterReal = document.getElementById('meter-real');
     const meterFake = document.getElementById('meter-fake');
-    const cautionBanner = document.getElementById('caution-banner');
+    const evidenceBox = document.getElementById('evidence-box');
+    const evidenceSummary = document.getElementById('evidence-summary');
+    const evidenceList = document.getElementById('evidence-list');
     const realSignalsEl = document.getElementById('real-signals');
     const fakeSignalsEl = document.getElementById('fake-signals');
     const historyWrap = document.getElementById('history-wrap');
@@ -1128,44 +1176,78 @@ def build_html_page() -> str:
       }});
     }};
 
+    const renderEvidence = (ev) => {{
+      evidenceList.innerHTML = '';
+      if (!ev || ev.live_status === 'disabled') {{
+        evidenceBox.style.display = 'none';
+        return;
+      }}
+      evidenceBox.style.display = 'grid';
+
+      if (ev.live_status !== 'ok') {{
+        evidenceSummary.textContent = 'Live search unavailable';
+        const li = document.createElement('li');
+        li.className = 'hint';
+        li.textContent = 'Could not reach live news feed; verdict relies on local ML classifier.';
+        evidenceList.appendChild(li);
+        return;
+      }}
+
+      evidenceSummary.textContent = `Query: "${{ev.query}}" · ${{ev.credible_corroborating_count}} credible / ${{ev.corroborating_count}} matching`;
+      const articles = ev.articles || [];
+      if (!articles.length) {{
+        const li = document.createElement('li');
+        li.className = 'hint';
+        li.textContent = 'No matching reports found in live news coverage through 2026.';
+        evidenceList.appendChild(li);
+        return;
+      }}
+
+      articles.forEach((art) => {{
+        const li = document.createElement('li');
+        li.className = 'evidence-item';
+        const a = document.createElement('a');
+        a.href = art.link;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = art.title;
+
+        const meta = document.createElement('div');
+        meta.className = 'evidence-meta';
+        const tag = art.is_debunk ? 'DEBUNK / FACT-CHECK' : (art.is_credible ? 'CREDIBLE OUTLET' : 'NEWS MATCH');
+        meta.textContent = `${{tag}} · ${{art.source}} · ${{art.pub_date}}`;
+        li.append(a, meta);
+        evidenceList.appendChild(li);
+      }});
+    }};
+
     const renderResult = (data, titleVal, textVal, recordHistory = true) => {{
-      const isFake = data.label === 'FAKE';
+      const lbl = data.label;
       const pReal = data.confidence_real * 100;
       const pFake = data.confidence_fake * 100;
-      const topProb = Math.max(pReal, pFake);
+      const cls = lbl === 'REAL' ? 'real' : (lbl === 'FAKE' ? 'fake' : 'uncertain');
 
       dossierEmpty.style.display = 'none';
       verdictCard.classList.add('visible');
-      verdictBanner.className = 'verdict-banner ' + (isFake ? 'fake' : 'real');
-      verdictStamp.textContent = isFake ? '✕ LIKELY FAKE NEWS' : '✓ LIKELY REAL NEWS';
-      verdictMeta.textContent = `${{data.word_count}} words · ${{data.cleaned_token_count}} normalized NLP tokens`;
+      verdictBanner.className = 'verdict-banner ' + cls;
 
-      if (topProb >= 85) confidenceTier.textContent = 'High Confidence';
-      else if (topProb >= 65) confidenceTier.textContent = 'Moderate Confidence';
-      else confidenceTier.textContent = 'Borderline';
+      if (lbl === 'REAL') verdictStamp.textContent = '✓ LIKELY REAL NEWS';
+      else if (lbl === 'FAKE') verdictStamp.textContent = '✕ LIKELY FAKE NEWS';
+      else verdictStamp.textContent = '⚠ UNVERIFIED / NEITHER';
 
-      labelReal.textContent = `REAL: ${{pReal.toFixed(1)}}%`;
-      labelFake.textContent = `FAKE: ${{pFake.toFixed(1)}}%`;
+      verdictReason.textContent = data.verdict_reason || '';
+      verdictMeta.textContent = `${{data.word_count}} words · ${{data.cleaned_token_count}} NLP tokens · ML style: ${{data.ml_label}}`;
+      confidenceTier.textContent = lbl === 'UNCERTAIN' ? 'Needs Manual Check' : (Math.max(pReal, pFake) >= 85 || data.live_evidence?.credible_corroborating_count >= 2 ? 'High Confidence' : 'Moderate');
+
+      labelReal.textContent = `ML Style REAL: ${{pReal.toFixed(1)}}%`;
+      labelFake.textContent = `ML Style FAKE: ${{pFake.toFixed(1)}}%`;
       meterReal.style.width = `${{pReal.toFixed(1)}}%`;
       meterFake.style.width = `${{pFake.toFixed(1)}}%`;
 
-      const cautions = [];
-      if (data.word_count < 40) {{
-        cautions.push('Short snippet (<40 words): headline-length inputs carry higher error rates than full articles.');
-      }}
-      if (topProb < 70) {{
-        cautions.push('Moderate/borderline margin: verify claims independently against primary reporting.');
-      }}
-      if (cautions.length) {{
-        cautionBanner.textContent = cautions.join(' ');
-        cautionBanner.classList.add('visible');
-      }} else {{
-        cautionBanner.classList.remove('visible');
-      }}
-
+      renderEvidence(data.live_evidence);
       renderSignalList(realSignalsEl, data.real_signals || [], 'real');
       renderSignalList(fakeSignalsEl, data.fake_signals || [], 'fake');
-      announcer.textContent = `Verdict: ${{data.label}} news. REAL ${{pReal.toFixed(1)}} percent, FAKE ${{pFake.toFixed(1)}} percent.`;
+      announcer.textContent = `Verdict: ${{lbl}}. ${{data.verdict_reason || ''}}`;
 
       if (recordHistory) {{
         sessionHistory.unshift({{ title: titleVal, text: textVal, data }});
@@ -1177,12 +1259,12 @@ def build_html_page() -> str:
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'history-btn';
-          const preview = (entry.title || entry.text).slice(0, 48) + '...';
+          const preview = (entry.title || entry.text).slice(0, 44) + '...';
           const left = document.createElement('span');
           left.textContent = preview;
           const right = document.createElement('strong');
           right.className = 'num';
-          right.textContent = `${{entry.data.label}} (${{(Math.max(entry.data.confidence_real, entry.data.confidence_fake) * 100).toFixed(0)}}%)`;
+          right.textContent = entry.data.label;
           b.append(left, right);
           b.addEventListener('click', () => {{
             titleInput.value = entry.title;
@@ -1215,31 +1297,34 @@ def build_html_page() -> str:
       }}
 
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Analyzing...';
+      submitBtn.textContent = verifyLiveInput.checked ? 'Checking ML + Live 2026 News...' : 'Analyzing ML...';
 
       try {{
-        const combined = (titleInput.value.trim() + ' ' + textInput.value.trim()).trim();
         const resp = await fetch('/api/predict', {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ text: combined }}),
+          body: JSON.stringify({{
+            title: titleInput.value.trim(),
+            text: textInput.value.trim(),
+            verify_live: verifyLiveInput.checked,
+          }}),
         }});
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.error || 'Prediction failed');
         renderResult(data, titleInput.value.trim(), textInput.value.trim(), true);
       }} catch (err) {{
-        cautionBanner.textContent = 'Request failed: ' + err.message;
-        cautionBanner.classList.add('visible');
         dossierEmpty.style.display = 'none';
         verdictCard.classList.add('visible');
+        verdictBanner.className = 'verdict-banner uncertain';
+        verdictStamp.textContent = 'Request Error';
+        verdictReason.textContent = err.message;
         announcer.textContent = 'Error: ' + err.message;
       }} finally {{
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Run Forensic Check';
+        submitBtn.textContent = 'Run Hybrid Verification';
       }}
     }});
 
-    // Accessible Tabs
     const tabs = [...document.querySelectorAll('[role="tab"]')];
     const panels = [...document.querySelectorAll('[role="tabpanel"]')];
     const activateTab = (tab) => {{
@@ -1270,7 +1355,7 @@ HTML_PAGE = build_html_page().encode("utf-8")
 
 
 class FakeNewsHandler(BaseHTTPRequestHandler):
-    """HTTP request handler serving the editorial UI, charts, and /api/predict."""
+    """HTTP request handler serving the editorial UI, charts, and hybrid /api/predict."""
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload).encode("utf-8")
@@ -1288,7 +1373,7 @@ class FakeNewsHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(HTML_PAGE)
         elif self.path == "/health":
-            self._send_json(HTTPStatus.OK, {"status": "ok", "author": "Aj"})
+            self._send_json(HTTPStatus.OK, {"status": "ok", "author": "Aj", "live_year_cap": 2026})
         elif self.path.startswith("/figures/"):
             fname = self.path.removeprefix("/figures/")
             if fname in ALLOWED_FIGURES and (FIGURES_DIR / fname).is_file():
@@ -1312,23 +1397,42 @@ class FakeNewsHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length)
             payload = json.loads(raw.decode("utf-8"))
+            title = str(payload.get("title", "")).strip()
             text = str(payload.get("text", "")).strip()
-            if len(text) < 10:
+            verify_live = bool(payload.get("verify_live", True))
+            combined = f"{title} {text}".strip()
+
+            if len(combined) < 10:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Please provide at least 10 characters of text."})
                 return
 
-            cleaned = PREPROCESSOR.clean_text(text)
+            cleaned = PREPROCESSOR.clean_text(combined)
             pred = int(MODEL.predict([cleaned])[0])
             probs = MODEL.predict_proba([cleaned])[0]
+            ml_label = "FAKE" if pred == 1 else "REAL"
             signals = explain_prediction(cleaned)
+
+            if verify_live:
+                live_ev = fetch_live_news_evidence(text=text, title=title)
+                fused = fuse_verdict(float(probs[0]), float(probs[1]), len(combined.split()), live_ev)
+                final_label = fused["final_label"]
+                verdict_reason = fused["verdict_reason"]
+            else:
+                live_ev = {"live_status": "disabled", "articles": []}
+                final_label = ml_label
+                verdict_reason = "Live news corroboration disabled; showing ML linguistic prediction only."
+
             self._send_json(
                 HTTPStatus.OK,
                 {
-                    "label": "FAKE" if pred == 1 else "REAL",
+                    "label": final_label,
+                    "ml_label": ml_label,
+                    "verdict_reason": verdict_reason,
                     "confidence_real": round(float(probs[0]), 4),
                     "confidence_fake": round(float(probs[1]), 4),
-                    "word_count": len(text.split()),
+                    "word_count": len(combined.split()),
                     "cleaned_token_count": len(cleaned.split()),
+                    "live_evidence": live_ev,
                     **signals,
                 },
             )
@@ -1341,7 +1445,7 @@ class FakeNewsHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), FakeNewsHandler)
-    print(f"Veritas Desk running at http://localhost:{PORT} (Press Ctrl+C to stop)", flush=True)
+    print(f"Veritas Desk (ML + Live 2026) running at http://localhost:{PORT} (Press Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
