@@ -23,4 +23,16 @@ pip install -r requirements.txt
 
 # Run the complete ML pipeline
 python Aj_Fake_News_Detection.py
+
+# Launch the Veritas Desk web app locally
+python Aj_web_app.py
 ```
+
+## One-Click Cloud Deployment
+
+Deploy **Veritas Desk** directly from GitHub (`render.yaml` & `Procfile` included):
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Arjun173/FakeNewsDetector)
+
+Or deploy on Railway / any Python PaaS using `Procfile` (`web: python Aj_web_app.py`).
+

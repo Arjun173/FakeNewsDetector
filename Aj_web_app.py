@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,8 +27,8 @@ BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "models" / "Aj_best_fake_news_model.pkl"
 METRICS_PATH = BASE_DIR / "outputs" / "Aj_metrics_summary.json"
 FIGURES_DIR = BASE_DIR / "figures"
-HOST = "127.0.0.1"
-PORT = 8000
+PORT = int(os.environ.get("PORT", "8000"))
+HOST = os.environ.get("HOST", "0.0.0.0" if "PORT" in os.environ else "127.0.0.1")
 
 ALLOWED_FIGURES = {
     "Aj_model_comparison.png": "Classifier Accuracy, Precision, Recall, and F1 Comparison",

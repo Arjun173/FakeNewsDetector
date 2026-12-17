@@ -79,6 +79,9 @@ PALETTE = {"REAL": "#1f77b4", "FAKE": "#d62728"}
 
 def ensure_nltk_resources() -> None:
     """Ensure required NLTK corpora are available locally."""
+    NLTK_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if str(NLTK_DATA_DIR) not in nltk.data.path:
+        nltk.data.path.insert(0, str(NLTK_DATA_DIR))
     required = [
         ("corpora/stopwords", "stopwords"),
         ("tokenizers/punkt", "punkt"),
